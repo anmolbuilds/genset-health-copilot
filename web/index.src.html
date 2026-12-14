@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genset Health Copilot</title>
+<meta name="claude:search" content="An interactive predictive-maintenance dashboard for a fleet of diesel generator sets. It shows each genset's health, predicted remaining useful life and likely failure mode from a neural network running in the browser, sensor trend charts, and an AI copilot that drafts diagnoses and service tickets. Also has a fault-injection demo, model results, a business case calculator and an architecture overview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0c0c);--ink:light-dark(#0b0c0c,#eef1ef);--mute:light-dark(#59605c,#a2aaa5);--line:light-dark(#e2e5e3,#262a28);--card:light-dark(#f5f6f5,#151716);--mint:#b8f5d0;--ok:light-dark(#1d8656,#5fd49a);--warn:light-dark(#b06800,#f5b54a);--bad:light-dark(#cf2f38,#ff6b70);--h:'Space Grotesk',system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:var(--h);line-height:1.08;margin:0}
+h2{font-size:clamp(26px,3.4vw,38px);margin-bottom:8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+section{padding:48px 0;border-top:1px solid var(--line)}
+.lede{color:var(--mute);max-width:70ch;margin:0 0 24px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600}
+button:hover{border-color:var(--ink)}button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid #2f9e6a;outline-offset:2px}
+select,input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px}
+.small{font-size:13px;color:var(--mute)}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:22px 0 18px}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(32px,4.6vw,52px)}
+header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.clock{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.clock b{font-family:var(--h);font-size:20px;margin-right:6px}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px 0;border-top:1px solid var(--line);margin-top:18px}
+nav a{flex:none;color:var(--mute);text-decoration:none;padding:6px 10px;border-radius:8px;font-size:14px;font-weight:500}
+nav a:hover{color:var(--ink);background:var(--card)}
+@media(min-width:900px){.navbar{position:sticky;top:0;z-index:5;background:var(--bg)}}
+</style>
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>Genset Health Copilot</h1>
+      <p>Predicts which diesel generators will fail, how soon and why, then has an AI assistant write the fix for the service technician. A concept for Cummins power systems and aftermarket service.</p>
+    </div>
+    <div class="clock" aria-label="Simulation controls">
+      <b id="dayLbl">Day 120</b>
+      <button id="play" class="pri" aria-pressed="false">Play</button>
+      <button id="stepBtn">+1 day</button>
+      <select id="speed" aria-label="Speed"><option value="400">1×</option><option value="150" selected>3×</option><option value="50">8×</option></select>
+    </div>
+  </div>
+</header>
+<div class="navbar"><nav class="wrap scroll" aria-label="Sections"><a href="#fleet">Fleet</a><a href="#unit">Unit detail</a><a href="#copilot">AI copilot</a><a href="#results">Model results</a><a href="#nasa">Real-data check</a><a href="#impact">Business case</a><a href="#how">How it works</a></nav></div>
+
+<style>
+#fleet{border-top:0;padding-top:12px}
+.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:0;border-radius:18px;overflow:hidden;border:1px solid var(--line)}
+.sum{background:var(--mint);color:#0b0c0c;padding:28px;display:flex;flex-direction:column;gap:22px}
+.sum .big{font-family:var(--h);font-size:clamp(64px,9vw,112px);font-weight:700;line-height:.9}
+.sum p{margin:0}.sum .k{font-family:var(--h);font-size:28px;font-weight:700;line-height:1}
+.sum .row{display:grid;grid-template-columns:1fr 1fr;gap:16px;border-top:1px solid #0b0c0c33;padding-top:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;padding:16px;background:var(--bg)}
+.gs{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:6px;background:var(--card);min-height:44px}
+.gs:hover{border-color:var(--mute)}.gs:focus-visible{outline:3px solid #2f9e6a}
+.gs[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.gs .id{display:flex;justify-content:space-between;font-family:var(--h);font-weight:700}
+.gs .site{font-size:13px;color:var(--mute);line-height:1.3}
+.gs .rul{font-family:var(--h);font-size:22px;font-weight:700}
+.gs .dq{font-size:12px;color:var(--warn);font-weight:600}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+.st i{width:10px;height:10px;border-radius:50%;background:var(--ok)}
+.st.warn i{background:var(--warn)}.st.bad i{background:var(--bad)}
+.st.warn{color:var(--warn)}.st.bad{color:var(--bad)}.st.ok{color:var(--ok)}
+.hb{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.hb span{display:block;height:100%;background:var(--ok)}
+.hb.warn span{background:var(--warn)}.hb.bad span{background:var(--bad)}
+@media(max-width:760px){.board{grid-template-columns:1fr}}
+</style>
+<section id="fleet"><div class="wrap">
+  <div class="board">
+    <div class="sum">
+      <div><div class="big" id="attn">–</div><p id="attnTxt">gensets need attention</p></div>
+      <p id="soonest"></p>
+      <div class="row">
+        <div><div class="k" id="leadM">–</div><p class="small" style="color:#0b0c0cb0">of failures flagged 14+ days ahead with AI</p></div>
+        <div><div class="k" id="leadT">–</div><p class="small" style="color:#0b0c0cb0">with today's fixed alarm limits</p></div>
+      </div>
+    </div>
+    <div class="grid" id="grid" role="group" aria-label="Genset fleet"></div>
+  </div>
+  <p class="small" style="margin-top:10px">Sample fleet with simulated telemetry: sites, units and readings are made up for the demo. Click a genset to inspect it, or press Play to move time forward.</p>
+</div></section>
+
+<style>
+.uhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:end;margin-bottom:20px}
+.uhead .meta{color:var(--mute)}
+.inject{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ucols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:28px}
+.verdict{border-radius:16px;padding:22px;background:var(--card);display:grid;gap:18px;align-content:start}
+.verdict .rulbig{font-family:var(--h);font-size:clamp(48px,6vw,72px);font-weight:700;line-height:.95}
+.verdict h3{font-size:15px;font-family:Inter,sans-serif;font-weight:600;margin-bottom:8px}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:14px}
+.bar .t{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar .t span{display:block;height:100%;background:var(--ink);border-radius:6px}
+.bar .t span.acc{background:var(--bad)}
+.bar b{text-align:end;font-weight:600;font-variant-numeric:tabular-nums}
+.chart{width:100%;display:block}
+.range{font-size:15px;font-weight:600;margin-top:6px}
+.dq{border:1px solid var(--warn);border-radius:12px;padding:10px 12px;font-size:14px}.dq b{color:var(--warn)}.dq ul{margin:4px 0 0;padding-inline-start:18px}
+.rangeband{fill:var(--ink);opacity:.1}
+.rulwrap{border:1px solid var(--line);border-radius:14px;padding:14px 14px 6px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-bottom:6px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;background:var(--ink)}
+.multi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.mini{border:1px solid var(--line);border-radius:12px;padding:10px 10px 4px}
+.mini.hot{border-color:var(--bad)}
+.mini h4{font-family:Inter,sans-serif;font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:6px}
+.mini h4 span{color:var(--mute);font-weight:500}
+svg text{font:12px Inter,sans-serif;fill:var(--mute)}
+.ln{fill:none;stroke:var(--ink);stroke-width:2}.ln.thin{stroke-width:1;opacity:.35}
+.exp{fill:none;stroke:var(--mute);stroke-dasharray:4 3;stroke-width:1.2}
+.band{fill:var(--mint);opacity:.55}
+.lim{stroke:var(--bad);stroke-dasharray:2 3;stroke-width:1.2}
+.ai{stroke:#1d8656;stroke-width:2}.fx{stroke:var(--bad);stroke-width:2}
+.gridl{stroke:var(--line)}
+@media(max-width:900px){.ucols{grid-template-columns:1fr}}
+@media(max-width:600px){.multi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section id="unit"><div class="wrap">
+  <div class="uhead">
+    <div><h2 id="uName">–</h2><div class="meta" id="uMeta"></div></div>
+    <div class="inject">
+      <label class="small" for="fmode">Demo: inject a fault</label>
+      <select id="fmode"><option value="cooling">Cooling system</option><option value="lubrication">Lubrication</option><option value="fuel_injection">Fuel injection</option><option value="starting_system">Starting system</option><option value="bearing_wear">Bearing wear</option></select>
+      <button id="injBtn">Inject &amp; play</button>
+      <button id="fixBtn">Mark repaired</button>
+    </div>
+  </div>
+  <div class="ucols">
+    <div class="verdict">
+      <div><span class="st" id="uSt"><i></i><span></span></span><div class="rulbig" id="uRul">–</div><div class="small" id="uRulTxt">predicted remaining useful life</div><div class="range" id="uRange"></div></div>
+      <div id="uDQ"></div>
+      <div><h3>Most likely failure mode</h3><div class="bars" id="uModes"></div></div>
+      <div><h3>Why the model thinks so <span class="small">(days of life each sensor's drift is costing)</span></h3><div class="bars" id="uWhy"></div></div>
+    </div>
+    <div>
+      <div class="rulwrap">
+        <div class="legend"><span><i></i>Predicted life (days)</span><span><i style="height:10px;opacity:.15"></i>80% range</span><span><i style="background:#1d8656"></i>AI alert</span><span><i style="background:var(--bad)"></i>Fixed-limit alarm</span></div>
+        <svg class="chart" id="rulChart" height="190" role="img" aria-label="Predicted remaining life over time"></svg>
+      </div>
+      <div class="multi" id="multi"></div>
+      <p class="small">Solid line: 7-day median reading (gaps are missing data). Dashed: what a healthy engine reads at the same load and ambient temperature. Green band: normal range. Red dotted: fixed alarm limit.</p>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.cop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:28px}
+.tasks{display:grid;gap:8px;align-content:start}
+.tasks button{text-align:start}
+.askrow{display:flex;gap:8px}.askrow input{flex:1}
+.out{border:1px solid var(--line);border-radius:16px;padding:20px 22px;min-height:260px;background:var(--card)}
+.out h4{font-size:17px;margin:14px 0 6px}.out h4:first-child{margin-top:0}
+.out p{margin:0 0 8px}.out ul,.out ol{margin:0 0 8px;padding-inline-start:22px}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--mute)}
+.be{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);max-width:440px;width:92vw;padding:22px}
+dialog::backdrop{background:#0008}
+dialog label{display:grid;gap:4px;margin-bottom:12px;font-size:14px;font-weight:500}
+@media(max-width:900px){.cop{grid-template-columns:1fr}}
+</style>
+<section id="copilot"><div class="wrap">
+  <h2>AI service copilot</h2>
+  <p class="lede">The prediction alone doesn't fix anything. The copilot takes the model's verdict and the sensor evidence for the selected genset, retrieves the matching troubleshooting guides, and drafts what each person needs: a diagnosis for the engineer, a service ticket for the dealer, a plain note for the site manager.</p>
+  <div class="cop">
+    <div class="tasks">
+      <div class="small">For <b id="cUnit">–</b></div>
+      <button data-task="diagnose" class="pri">Diagnose this genset</button>
+      <button data-task="ticket">Draft the service ticket</button>
+      <button data-task="customer">Explain it to the site manager</button>
+      <form class="askrow" id="askForm"><input id="askIn" placeholder="Ask anything about this unit" aria-label="Question for the copilot"><button>Ask</button></form>
+      <div class="be"><span class="small" id="beLbl">Engine: offline knowledge base</span><button id="beBtn" type="button">AI settings</button></div>
+    </div>
+    <div><div class="out" id="out" aria-live="polite"><p class="small">Pick a task. The answer is grounded in this unit's live readings and the retrieved guides shown underneath.</p></div><div class="srcs" id="srcs"></div></div>
+  </div>
+</div></section>
+<dialog id="dlg">
+  <h3 style="margin-bottom:12px">AI settings</h3>
+  <label>Language model<select id="prov"><option value="auto">Automatic (Claude when available, else offline)</option><option value="gemini">Google Gemini (your API key)</option><option value="groq">Groq (your API key)</option><option value="offline">Offline knowledge base only</option></select></label>
+  <label>API key<input id="key" type="password" autocomplete="off" placeholder="Stored only in this browser"></label>
+  <label>Model name<input id="mdl" placeholder="gemini-2.5-flash or llama-3.3-70b-versatile"></label>
+  <p class="small">Gemini and Groq calls go straight from your browser to their API. They work when this page is hosted on GitHub Pages or opened as a local file; some hosts block outside requests, and the copilot then falls back to the offline knowledge base.</p>
+  <div style="display:flex;gap:8px;justify-content:end"><button id="dlgX" type="button">Cancel</button><button id="dlgOk" class="pri" type="button">Save</button></div>
+</dialog>
+
+<style>
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:28px}
+.fig{border-top:3px solid var(--ink);padding-top:10px}
+.fig .n{font-family:var(--h);font-size:clamp(30px,4vw,44px);font-weight:700;line-height:1}
+.fig p{margin:4px 0 0;font-size:14px;color:var(--mute)}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+.pm .bar{grid-template-columns:8.5em minmax(0,1fr) 4.4em}
+.pm .grp{display:grid;gap:3px;margin-bottom:10px}
+.pm .t span.thr{background:var(--bad)}
+.pm .t span.mdl{background:#1d8656}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:end}
+th:first-child,td:first-child{text-align:start}
+td.dg{font-weight:700;background:var(--mint);color:#0b0c0c}
+@media(max-width:800px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}}
+</style>
+<section id="results"><div class="wrap">
+  <h2 id="resTitle">–</h2>
+  <p class="lede" id="resLede"></p>
+  <div class="figs" id="figs"></div>
+  <div class="two">
+    <div class="pm"><h3 style="font-size:18px;margin-bottom:12px">Median warning before failure, by failure mode (days)</h3><div class="legend"><span><i style="background:#1d8656"></i>AI model</span><span><i style="background:var(--bad)"></i>Fixed limits</span></div><div id="perMode"></div></div>
+    <div><h3 style="font-size:18px;margin-bottom:12px">Failure-mode classifier: confusion matrix</h3><div class="scroll"><table id="cm"></table></div><p class="small">Rows: true state. Columns: predicted. Most errors are early-stage faults still read as healthy.</p></div>
+  </div>
+  <div class="two" style="margin-top:36px">
+    <div class="pm"><h3 style="font-size:18px;margin-bottom:4px">Choosing the alert threshold</h3><p class="small" style="margin:0 0 10px">Alert when predicted life drops below X days. Raise X and you warn earlier, but healthy gensets start getting flagged.</p>
+      <div class="legend"><span><i style="background:#1d8656"></i>Failures flagged 14+ days ahead</span><span><i style="background:var(--bad)"></i>Healthy gensets falsely flagged in a year</span></div><div id="sweep"></div></div>
+    <div><h3 style="font-size:18px;margin-bottom:4px">Ranges you can trust</h3><p class="small" style="margin:0 0 10px">Each prediction comes with an 80% range from split-conformal prediction, calibrated on gensets the model never trained on.</p><div class="figs" id="ivFigs" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <p class="small" id="ivNote"></p></div>
+  </div>
+  <p class="small" style="margin-top:18px" id="simNote"></p>
+</div></section>
+
+<style>
+.cmp td.us{font-weight:700;background:var(--mint);color:#0b0c0c}
+#engChart .tru{fill:var(--bad)}#engChart .prd{fill:var(--ink)}#engChart .iv{stroke:var(--ink);opacity:.35;stroke-width:3}
+</style>
+<section id="nasa"><div class="wrap">
+  <h2 id="nasaTitle">Checked on real engine data: NASA C-MAPSS</h2>
+  <p class="lede">Simulated data only proves so much. The same method (normalise sensors by operating condition, then level and trend features into a small neural network) was run on NASA's turbofan engine dataset, the standard public benchmark for predicting remaining life. Same standard test protocol as the papers below: predict at the last recorded cycle of each test engine.</p>
+  <div class="two">
+    <div><h3 style="font-size:18px;margin-bottom:12px">Error in cycles (RMSE, lower is better)</h3><div class="scroll"><table class="cmp" id="cmpT"></table></div>
+      <p class="small">Published baselines: Zheng et al. 2017 (LSTM) and Li et al. 2018 (CNN), as tabulated in the 2020 survey by Serradilla et al. The best recent models reach about 11 to 12 on FD001, so this simple model is competitive, not state of the art. Its edge on FD002/FD004 comes from normalising per operating regime, the same idea as normalising genset readings by load and temperature.</p></div>
+    <div><h3 style="font-size:18px;margin-bottom:4px">FD001 test engines: prediction, 80% range, true value</h3><div class="legend"><span><i></i>Predicted, with range</span><span><i style="background:var(--bad)"></i>True remaining life</span></div>
+      <svg class="chart" id="engChart" height="220" role="img" aria-label="Predicted vs true remaining life for test engines"></svg><p class="small" id="engNote"></p></div>
+  </div>
+</div></section>
+
+<style>
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;border-radius:18px;overflow:hidden;border:1px solid var(--line)}
+.calc .in{padding:24px;display:grid;gap:12px;align-content:start}
+.calc label{display:grid;grid-template-columns:minmax(0,1fr) 8.5em;gap:10px;align-items:center;font-size:15px}
+.calc .res{background:var(--ink);color:var(--bg);padding:28px;display:grid;gap:18px;align-content:start}
+.calc .res .n{font-family:var(--h);font-size:clamp(36px,5vw,60px);font-weight:700;line-height:1;color:var(--mint)}
+.calc .res p{margin:4px 0 0;opacity:.8}
+@media(max-width:800px){.calc{grid-template-columns:1fr}}
+</style>
+<section id="impact"><div class="wrap">
+  <h2>What it's worth: the business case</h2>
+  <p class="lede">A failure caught early becomes a planned visit: parts ordered in advance, a technician scheduled, no emergency call-out, no outage at the customer's site. Change the assumptions to see the effect.</p>
+  <div class="calc">
+    <div class="in" id="calcIn">
+      <label>Gensets under monitoring<input type="number" id="cFleet" value="500" min="1"></label>
+      <label>Major failures per unit per year (%)<input type="number" id="cRate" value="8" min="0" max="100" step="0.5"></label>
+      <label>Share caught early in practice (%)<input type="number" id="cCatch" value="70" min="0" max="100"></label>
+      <label>Cost of an unplanned failure (₹)<input type="number" id="cUnpl" value="600000" min="0" step="10000"></label>
+      <label>Cost of the same fix, planned (₹)<input type="number" id="cPlan" value="150000" min="0" step="10000"></label>
+      <label>Downtime per unplanned failure (h)<input type="number" id="cDtU" value="36" min="0"></label>
+      <label>Downtime per planned fix (h)<input type="number" id="cDtP" value="4" min="0"></label>
+      <p class="small">Defaults are illustrative assumptions, not Cummins figures. "Caught early" is set below the simulated 91% to leave room for real-world losses.</p>
+    </div>
+    <div class="res">
+      <div><div class="n" id="rSave">–</div><p>maintenance cost avoided per year</p></div>
+      <div><div class="n" id="rDown">–</div><p>hours of customer downtime avoided per year</p></div>
+      <div><div class="n" id="rFail">–</div><p>emergency failures turned into planned visits</p></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:8px 0 28px}
+.step{border:1px solid var(--line);border-radius:14px;padding:14px;position:relative;background:var(--card)}
+.step b{font-family:var(--h);font-size:17px;display:block;margin-bottom:6px}
+.step p{margin:0;font-size:14px;color:var(--mute)}
+.step.mint{background:var(--mint);border-color:var(--mint);color:#0b0c0c}.step.mint p{color:#0b0c0cb8}
+.loop{border:2px dashed var(--ink);border-radius:14px;padding:12px 16px;font-size:15px;margin-bottom:28px}
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.cols3 h3{font-size:19px;margin-bottom:8px}.cols3 ul{margin:0;padding-inline-start:20px;color:var(--mute)}.cols3 li{margin-bottom:6px}
+@media(max-width:1000px){.flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.cols3{grid-template-columns:1fr}}
+</style>
+<section id="how"><div class="wrap">
+  <h2>How it would run at Cummins</h2>
+  <p class="lede">The same pipeline as the demo, wired into data Cummins already collects from connected engines and genset controllers.</p>
+  <div class="flow">
+    <div class="step"><b>1 · Sense</b><p>Engine ECM and genset controller publish coolant, oil, exhaust, battery and fuel signals over the J1939 CAN bus.</p></div>
+    <div class="step"><b>2 · Collect</b><p>An edge gateway condenses each day's running and test starts into a summary and sends it over 4G.</p></div>
+    <div class="step"><b>3 · Normalise</b><p>Physics-informed features: how far each reading sits from what a healthy engine shows at that load and temperature, and its trend.</p></div>
+    <div class="step mint"><b>4 · Predict</b><p>Neural networks estimate remaining life with an 80% range, and the failing subsystem. Alert when life drops under 45 days.</p></div>
+    <div class="step mint"><b>5 · Explain</b><p>LLM copilot with retrieval over service manuals, fault-code guides and past work orders writes the diagnosis.</p></div>
+    <div class="step"><b>6 · Act</b><p>Ticket to the nearest distributor, parts reserved, visit booked before the customer sees an outage.</p></div>
+  </div>
+  <div class="loop"><b>Feedback loop:</b> the technician confirms the real root cause on the ticket. Every confirmed repair becomes a new labelled example, so the models improve with each service visit.</div>
+  <div class="cols3">
+    <div><h3>Why it matters to Cummins</h3><ul><li>Data centres are buying standby power fast, and a generator that fails to start in a grid outage is their worst case.</li><li>Planned repairs keep parts and service revenue inside the Cummins distributor network.</li><li>Fewer catastrophic failures mean lower warranty cost.</li><li>Engines kept in tune burn less fuel. In this model, a fouled injector adds up to 12% to fuel use, which matters for Destination Zero.</li></ul></div>
+    <div><h3>Design choices</h3><ul><li>Normalising by load and ambient temperature keeps a hot afternoon in Chennai from being flagged as a fault.</li><li>Small networks of about 2,000 weights each run on a cheap edge device or in a browser.</li><li>Occlusion-based explanations show which sensor drives each prediction, so engineers can check it.</li><li>Built for bad data: a rolling median ignores spikes, missing readings are skipped, and stuck or offline sensors are flagged.</li><li>The LLM only explains; the decision comes from measured data, which limits hallucination risk.</li></ul></div>
+    <div><h3>Next steps to make it real</h3><ul><li>Back-test on historical telemetry and work orders from one distributor.</li><li>Recalibrate the prediction ranges on real field data and check they still hold.</li><li>Index real QuickServe-style service content for the copilot.</li><li>Run a 3-month pilot on 50 data-centre gensets and measure missed failures and false alarms.</li></ul></div>
+  </div>
+</div></section>
+
+<style>footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--mute);font-size:14px}footer a{color:inherit}</style>
+<footer><div class="wrap">Concept project by Anmol Raj, M.Tech Artificial Intelligence, Thapar Institute of Engineering &amp; Technology. Code: <a href="https://github.com/anmolbuilds/genset-health-copilot">github.com/anmolbuilds/genset-health-copilot</a>. Not affiliated with or endorsed by Cummins; all telemetry here is simulated.</div></footer>
+
+<script>/*CORE*/</script>
+<script>
+{
+const M = /*MODEL*/;
+GHC.setModel(M);
+const S = GHC.SENSORS;
+const SN = {coolant_temp:["Coolant temp","°C",110],oil_pressure:["Oil pressure","kPa",100],oil_temp:["Oil temp","°C",175],exhaust_temp:["Exhaust temp","°C",173],exh_spread:["Cylinder exhaust spread","°C",null],vibration:["Vibration","mm/s",null],crank_volt:["Cranking voltage","V",168],crank_time:["Crank-to-run time","s",null],fuel_rate:["Fuel rate","L/h",183]};
+const MN = {healthy:"Healthy",cooling:"Cooling system",lubrication:"Lubrication",fuel_injection:"Fuel injection",starting_system:"Starting system",bearing_wear:"Bearing wear"};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+
+// ---------- knowledge base for retrieval (generic diesel genset service knowledge) ----------
+const KB = [
+ {id:"COOL-01",title:"Radiator core fouling",tags:"cooling coolant_temp high temperature radiator airflow dust SPN 110",text:"Coolant temperature creeps up over weeks while load is unchanged, worst on hot afternoons. Dust, oil mist or debris on the radiator fins reduces airflow; common at construction, mining and roadside sites.",checks:["Inspect radiator and charge-air cooler fins from the fan side with a torch","Check for blocked louvres or recirculation of hot air in the enclosure","Clean with low-pressure air or water from the engine side outwards","Re-run at 75% load for 30 min and compare coolant delta-T"],parts:["Radiator cleaning kit","Enclosure air filter mats"]},
+ {id:"COOL-02",title:"Thermostat or water pump degradation",tags:"cooling coolant_temp oil_temp thermostat water pump impeller belt flow",text:"Coolant and oil temperatures both rise together; a sticking thermostat or worn water-pump impeller reduces coolant flow. A slipping fan or pump belt gives the same pattern under high load.",checks:["Check belt tension and glazing on fan and pump drives","Measure temperature across radiator inlet and outlet","Test thermostat opening temperature in a hot-water bath","Inspect water-pump weep hole for leakage"],parts:["Thermostat and seal","Water pump assembly","Drive belt"]},
+ {id:"COOL-03",title:"Low coolant level or leak",tags:"cooling coolant_temp leak hose level overflow",text:"Gradual temperature rise with occasional spikes points to low coolant from slow leaks at hoses, radiator seams or the pump seal. Air pockets cause erratic temperature readings.",checks:["Check expansion-tank level cold and inspect for residue","Pressure-test the cooling system","Inspect hoses and clamps for softening or cracks","Test coolant concentration and additive level"],parts:["Coolant (correct spec)","Hose and clamp set"]},
+ {id:"LUBE-01",title:"Falling oil pressure: low level, dilution or leak",tags:"lubrication oil_pressure low SPN 100 oil level dilution fuel leak",text:"Oil pressure declines steadily at constant load and temperature. Causes include low oil level, fuel dilution thinning the oil, or a leaking filter or gasket. Running on very low oil pressure quickly damages bearings.",checks:["Check dipstick level and look for fuel smell or thin oil","Inspect filter, drain plug and gaskets for leaks","Take an oil sample for viscosity and fuel dilution analysis","Verify the pressure sender against a mechanical gauge"],parts:["Engine oil (correct grade)","Oil filters","Oil sample kit"]},
+ {id:"LUBE-02",title:"Oil pump wear or relief valve fault",tags:"lubrication oil_pressure oil_temp pump relief valve bypass filter clogging",text:"Oil pressure falls while oil temperature rises, and the level is correct. A worn pump, stuck relief valve or clogged filter bypass reduces flow. Plan the repair before pressure reaches the shutdown limit.",checks:["Confirm with a calibrated mechanical gauge at idle and rated speed","Inspect relief valve for sticking or a weak spring","Check filter differential pressure and bypass","Inspect pump drive and pickup screen at next opportunity"],parts:["Relief valve kit","Oil pump assembly","Pickup screen gasket"]},
+ {id:"FUEL-01",title:"Injector fouling or nozzle wear",tags:"fuel_injection exh_spread exhaust_temp fuel_rate injector cylinder imbalance SPN 173 SPN 183",text:"A widening exhaust temperature spread between cylinders, higher average exhaust temperature and higher fuel use per kW point to fouled or worn injectors. Often linked to poor fuel quality or long low-load running (wet stacking).",checks:["Read individual cylinder exhaust temperatures to find the weak cylinder","Run injector cut-out test to confirm the faulty injector","Check fuel filters and water separator","Review fuel quality and storage tank condition"],parts:["Injector set or the specific injector","Fuel filters","Water separator element"]},
+ {id:"FUEL-02",title:"Wet stacking from low-load operation",tags:"fuel_injection exhaust low load standby wet stacking carbon",text:"Standby generators that are only exercised at light load build up unburnt fuel and carbon in the exhaust and on injectors. This raises cylinder imbalance and smoke over time.",checks:["Review exercise records and the load profile","Run a load-bank test at 70 to 80% load for 2 hours","Inspect the exhaust for wet, oily residue","Adjust the exercise schedule to include loaded runs"],parts:["Load bank hire","Exhaust gaskets if leaking"]},
+ {id:"START-01",title:"Battery degradation on standby gensets",tags:"starting_system crank_volt crank_time battery sulphation voltage dip SPN 168 fail to start",text:"Cranking voltage dips lower and crank-to-run time lengthens over weeks. Batteries in hot gensets rooms sulphate and lose capacity. This is the most common cause of a standby generator failing to start during a grid outage.",checks:["Load-test each battery and check specific gravity or internal resistance","Inspect terminals for corrosion and torque","Verify the battery charger float voltage","Check battery age against replacement interval"],parts:["Starting batteries (matched set)","Terminal protection kit"]},
+ {id:"START-02",title:"Starter motor, solenoid or charger fault",tags:"starting_system crank_time starter solenoid charger alternator cable",text:"If batteries test good but cranking is still slow, suspect high resistance in starter cables, a worn starter motor or solenoid, or a failing battery charger that leaves batteries partly charged.",checks:["Measure voltage drop across starter cables while cranking","Check starter current draw","Inspect solenoid contacts","Test battery charger output and alarms"],parts:["Starter motor","Solenoid","Battery charger module"]},
+ {id:"BRG-01",title:"Main or rod bearing wear",tags:"bearing_wear vibration oil_temp oil_pressure bearing knock metal particles",text:"Vibration rising steadily, with oil temperature up and oil pressure slowly down, suggests bearing wear. Oil analysis often shows rising copper, lead or tin. Continued running risks a seized crankshaft.",checks:["Take an oil sample for wear metals","Run a vibration spectrum to separate engine from alternator sources","Check the oil filter for metal particles","Plan a bearing inspection with the distributor"],parts:["Bearing set","Oil and filters","Gasket set"]},
+ {id:"BRG-02",title:"Mounting, alignment or alternator bearing",tags:"vibration mounts alignment coupling alternator bearing",text:"Vibration that rises without oil pressure or temperature changes usually comes from worn anti-vibration mounts, coupling misalignment or the alternator bearing, not the engine.",checks:["Inspect anti-vibration mounts for cracks","Check engine-to-alternator coupling alignment","Measure vibration at the alternator bearing","Check foundation bolts"],parts:["Anti-vibration mounts","Coupling element","Alternator bearing"]},
+ {id:"GEN-01",title:"Standby genset exercise and test practice",tags:"standby test exercise load bank monthly data centre hospital",text:"Standby units should be exercised regularly under meaningful load and given periodic load-bank tests. Each test start is a chance to record cranking and warm-up data that reveals degradation early.",checks:["Confirm the exercise schedule is being followed","Log cranking voltage and time on every start","Schedule load-bank testing","Keep spare batteries and filters on critical sites"],parts:[]},
+];
+const retrieve = GHC.buildIndex(KB);
+
+// ---------- fleet ----------
+const SITES = [
+ ["DG-01","Data centre","Navi Mumbai",2000,"Standby",{mode:"starting_system",onset:58,span:72,p:1.6}],
+ ["DG-02","Data centre","Navi Mumbai",2000,"Standby",null],
+ ["DG-03","Hospital","Pune",750,"Standby",{mode:"cooling",onset:72,span:84,p:1.7},{second:{mode:"fuel_injection",onset:90,span:160,p:2,sev:0.4}}],
+ ["DG-04","Hospital","Pune",500,"Standby",null],
+ ["DG-05","Telecom hub","Bengaluru",125,"Prime",{mode:"fuel_injection",onset:100,span:66,p:1.8}],
+ ["DG-06","IT park","Noida",1010,"Standby",null],
+ ["DG-07","Shopping mall","Gurugram",1010,"Standby",null,{stuck:[{s:"oil_pressure",start:111,len:14}]}],
+ ["DG-08","Auto plant","Chennai",1500,"Prime",null],
+ ["DG-09","Mine site","Jharkhand",1250,"Prime",null,{outage:[{s:"coolant_temp",start:113,len:9}]}],
+ ["DG-10","Airport","Hyderabad",2000,"Standby",null],
+ ["DG-11","Water plant","Ahmedabad",320,"Standby",null],
+ ["DG-12","Cold store","Nashik",250,"Prime",null],
+];
+const units = SITES.map(([id,type,city,kva,duty,fault,opts],i) => ({id,type,city,kva,duty,sim:GHC.makeUnit(4242+i*131,fault,opts),hist:[],preds:[],run:0,alertDay:null,thrDay:null}));
+const TH = M.thresholds;
+function stepUnit(u){
+  const t = u.hist.length, row = GHC.simulateDay(u.sim, t);
+  u.hist.push(row); const p = GHC.predict(u.hist, t); u.preds.push(p);
+  u.run = p.rul < M.alert.rul ? u.run + 1 : 0;
+  if (u.run >= M.alert.days && u.alertDay === null) u.alertDay = t - M.alert.days + 1;
+  if (u.thrDay === null && Object.entries(TH).some(([s,[op,v]]) => op === ">" ? row[s] > v : row[s] < v)) u.thrDay = t;
+}
+for (let t = 0; t < 120; t++) units.forEach(stepUnit);
+const day = () => units[0].hist.length;
+const smooth = u => { const a = u.preds.slice(-3); return a.reduce((s,p) => s + p.rul, 0) / a.length; };
+const status = u => { const r = smooth(u); return r < 20 ? ["bad","Act now"] : r < M.alert.rul ? ["warn","Plan service"] : ["ok","Healthy"]; };
+const rulTxt = r => r >= 80 ? "90+ days" : `≈ ${Math.round(r)} days`;
+const rangeTxt = r => { const [lo,hi] = GHC.interval(r); return hi >= 89 ? `80% range: ${Math.round(lo)}+ days` : `80% range: ${Math.round(lo)}–${Math.round(hi)} days`; };
+const DQW = {missing:"readings missing", stuck:"sensor looks stuck", spike:"spike(s) ignored"};
+const dqTxt = q => q.kind === "stuck" ? `${SN[q.s][0]}: same value for ${q.n} days, sensor looks stuck` : q.kind === "missing" ? `${SN[q.s][0]}: ${q.n} of the last 14 readings missing` : `${SN[q.s][0]}: ${q.n} ${q.n > 1 ? "spikes" : "spike"} ignored by the median filter`;
+const nanMean = a => { const b = a.filter(GHC.ok); return b.length ? b.reduce((x,y) => x+y, 0)/b.length : NaN; };
+const topMode = u => { const p = u.preds.at(-1).probs, c = M.mode.classes; return c.map((k,i) => [k,p[i]]).sort((a,b) => b[1]-a[1]); };
+let sel = units[0];
+
+// ---------- fleet board ----------
+function renderFleet(){
+  $("dayLbl").textContent = `Day ${day()}`;
+  $("grid").innerHTML = units.map(u => { const [c,l] = status(u), r = smooth(u);
+    return `<button class="gs" data-id="${u.id}" aria-pressed="${u === sel}"><span class="id">${u.id}<span class="st ${c}"><i></i>${l}</span></span><span class="site">${esc(u.type)} · ${esc(u.city)}<br>${u.kva} kVA ${u.duty.toLowerCase()}</span><span class="rul">${rulTxt(r)}</span>${GHC.dataQuality(u.hist).some(q => q.kind !== "spike") ? `<span class="dq">Data quality issue</span>` : ""}<span class="hb ${c}"><span style="width:${Math.round(Math.min(r,90)/90*100)}%"></span></span></button>`; }).join("");
+  const att = units.filter(u => status(u)[0] !== "ok");
+  $("attn").textContent = `${att.length}/${units.length}`;
+  $("attnTxt").textContent = att.length === 1 ? "genset needs attention" : "gensets need attention";
+  const worst = units.slice().sort((a,b) => smooth(a) - smooth(b))[0];
+  $("soonest").textContent = status(worst)[0] === "ok" ? "No genset is predicted to fail in the next 45 days." :
+    `Most urgent: ${worst.id} at the ${worst.type.toLowerCase()} in ${worst.city}. ${MN[topMode(worst).find(m => m[0] !== "healthy")[0]]} fault, about ${Math.round(smooth(worst))} days of life left.`;
+}
+$("grid").addEventListener("click", e => { const b = e.target.closest(".gs"); if (!b) return; sel = units.find(u => u.id === b.dataset.id); renderAll(); });
+
+// ---------- unit detail ----------
+function bars(el, rows, fmt, acc){ el.innerHTML = rows.map(([l,v,w]) => `<div class="bar"><span>${esc(l)}</span><span class="t"><span class="${acc ? "acc" : ""}" style="width:${Math.max(0,Math.min(100,w))}%"></span></span><b>${fmt(v)}</b></div>`).join(""); }
+function renderUnit(){
+  const u = sel, [c,l] = status(u), r = smooth(u), p = u.preds.at(-1);
+  $("uName").textContent = `${u.id} · ${u.type}, ${u.city}`;
+  $("uMeta").textContent = `${u.kva} kVA ${u.duty.toLowerCase()} genset · ${u.hist.length} days of telemetry`;
+  $("cUnit").textContent = `${u.id} · ${u.type}, ${u.city}`;
+  const st = $("uSt"); st.className = `st ${c}`; st.lastElementChild.textContent = l;
+  $("uRul").textContent = rulTxt(r);
+  $("uRange").textContent = rangeTxt(r);
+  const dq = GHC.dataQuality(u.hist);
+  $("uDQ").innerHTML = dq.length ? `<div class="dq"><b>Data quality, last 14 days</b><ul>${dq.map(q => `<li>${esc(dqTxt(q))}</li>`).join("")}</ul></div>` : "";
+  bars($("uModes"), topMode(u).slice(0,4).map(([k,v]) => [MN[k], v, v*100]), v => `${Math.round(v*100)}%`);
+  const ex = GHC.explain(p.f, p.rul).filter(e => e.days > 0.5).slice(0,4);
+  if (ex.length) bars($("uWhy"), ex.map(e => [SN[e.s][0], e.days, e.days/Math.max(ex[0].days,1)*100]), v => `${Math.round(v)} d`, true);
+  else $("uWhy").innerHTML = `<p class="small" style="margin:0">All sensors are within their healthy range for this load and temperature.</p>`;
+  drawCharts();
+}
+
+const W = 90;
+function scaleY(vals, h, pad){ vals = vals.filter(GHC.ok); let lo = Math.min(...vals), hi = Math.max(...vals); if (hi - lo < 1e-6) { hi += 1; lo -= 1; } const m = (hi-lo)*0.08; lo -= m; hi += m; return v => pad + (h - 2*pad) * (1 - (v - lo)/(hi - lo)); }
+const path = (xs, ys) => { let d = "", pen = false; xs.forEach((x,i) => { if (!GHC.ok(ys[i])) { pen = false; return; } d += `${pen ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`; pen = true; }); return d; };
+const roll = (a, k) => a.map((_,i) => nanMean(a.slice(Math.max(0,i-k+1), i+1)));
+const rollMed = (a, k) => a.map((_,i) => GHC.median(a.slice(Math.max(0,i-k+1), i+1).filter(GHC.ok)));
+
+function drawRUL(){
+  const svg = $("rulChart"), w = svg.clientWidth || 600, h = 190, u = sel, n = u.preds.length, a = Math.max(0, n - 120);
+  const rs = roll(u.preds.map(p => p.rul), 3).slice(a), L = 30, R = 8;
+  const x = i => L + (w - L - R) * (i / Math.max(1, rs.length - 1)), y = v => 10 + (h - 34) * (1 - v / 90);
+  let g = [0,45,90].map(v => `<line class="gridl" x1="${L}" x2="${w-R}" y1="${y(v)}" y2="${y(v)}"/><text x="0" y="${y(v)+4}">${v}</text>`).join("");
+  g += `<text x="${L}" y="${h-4}">Day ${a+1}</text><text x="${w-R}" y="${h-4}" text-anchor="end">Today (day ${n})</text>`;
+  const mark = (d, cls, lab) => { if (d === null || d < a) return ""; const xx = x(d - a); const right = xx > w * 0.6; return `<line class="${cls}" x1="${xx}" x2="${xx}" y1="8" y2="${h-26}"/><text x="${right ? xx-6 : xx+6}" y="20" text-anchor="${right ? "end" : "start"}" style="fill:var(--ink);font-weight:600">${lab}: day ${d+1}</text>`; };
+  const iv = rs.map(GHC.interval), xs = rs.map((_,i) => x(i));
+  g += `<path class="rangeband" d="${path(xs, iv.map(v => y(v[1])))}L${xs.slice().reverse().map((xx,i) => `${xx.toFixed(1)},${y(iv[iv.length-1-i][0]).toFixed(1)}`).join("L")}Z"/>`;
+  g += `<path class="ln" d="${path(xs, rs.map(y))}"/>` + mark(u.alertDay, "ai", "AI alert");
+  if (u.thrDay !== null) g += mark(u.thrDay, "fx", "Fixed alarm").replace('y="20"','y="38"');
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.innerHTML = g;
+}
+
+function drawCharts(){
+  drawRUL();
+  const u = sel, H = u.hist.slice(-W), ex = Object.fromEntries(GHC.explain(u.preds.at(-1).f, u.preds.at(-1).rul).map(e => [e.s, e.days]));
+  const box = $("multi");
+  if (!box.children.length) box.innerHTML = S.map(s => `<div class="mini" id="m_${s}"><h4>${SN[s][0]} <span></span></h4><svg class="chart" height="78" role="img" aria-label="${SN[s][0]} trend"></svg></div>`).join("");
+  for (const s of S) {
+    const card = $(`m_${s}`), svg = card.querySelector("svg"), w = svg.clientWidth || 200, h = 78;
+    const raw = H.map(r => r[s]), avg = rollMed(raw, 7), expv = roll(H.map(r => GHC.expected(s, r)), 7), sd = M.norm[s].std;
+    const lim = TH[s] ? TH[s][1] : null;
+    const y = scaleY([...avg, ...expv.map(v => v + 2*sd), ...expv.map(v => v - 2*sd), ...(lim !== null && GHC.ok(avg.at(-1)) && Math.abs(lim - avg.at(-1)) < 6*sd + Math.abs(avg.at(-1)-expv.at(-1)) ? [lim] : [])], h, 4);
+    const x = i => w * i / Math.max(1, H.length - 1);
+    const up = expv.map(v => y(v + 2*sd)), dn = expv.map(v => y(v - 2*sd)), xs = H.map((_,i) => x(i));
+    let g = `<path class="band" d="${path(xs, up)}L${xs.slice().reverse().map((xx,i) => `${xx.toFixed(1)},${dn[dn.length-1-i].toFixed(1)}`).join("L")}Z"/>`;
+    g += `<path class="ln thin" d="${path(xs, raw.map(y))}"/><path class="exp" d="${path(xs, expv.map(y))}"/><path class="ln" d="${path(xs, avg.map(y))}"/>`;
+    if (lim !== null) { const ly = y(lim); if (ly > 0 && ly < h) g += `<line class="lim" x1="0" x2="${w}" y1="${ly}" y2="${ly}"/>`; }
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.innerHTML = g;
+    const dec = ["vibration","crank_volt","crank_time"].includes(s) ? 1 : 0;
+    const lastOk = avg.filter(GHC.ok).at(-1);
+    card.querySelector("h4 span").textContent = GHC.ok(raw.at(-1)) ? `${lastOk.toFixed(dec)} ${SN[s][1]}` : "no reading today";
+    card.classList.toggle("hot", (ex[s] || 0) > 5);
+  }
+}
+const ro = new ResizeObserver(() => drawCharts()); ro.observe($("multi"));
+
+// ---------- time controls ----------
+let timer = null;
+function tick(){ units.forEach(stepUnit); renderAll(); }
+function setPlay(on){ clearInterval(timer); timer = on ? setInterval(tick, +$("speed").value) : null; $("play").textContent = on ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", on); }
+$("play").addEventListener("click", () => setPlay(!timer));
+$("stepBtn").addEventListener("click", () => { setPlay(false); tick(); });
+$("speed").addEventListener("change", () => { if (timer) setPlay(true); });
+$("injBtn").addEventListener("click", () => {
+  const u = sel; u.sim.fault = {mode: $("fmode").value, onset: day(), span: 60, p: 1.7};
+  u.alertDay = null; u.thrDay = null; u.run = 0; renderAll(); setPlay(true);
+});
+$("fixBtn").addEventListener("click", () => { const u = sel; u.sim.fault = null; u.alertDay = null; u.thrDay = null; u.run = 0; tick(); });
+
+// ---------- copilot ----------
+let sampleFn = null, busy = false;
+const cfg = (() => { try { return JSON.parse(localStorage.getItem("ghc_ai") || "{}"); } catch { return {}; } })();
+cfg.provider ||= "auto";
+function beLabel(){ const p = cfg.provider; $("beLbl").textContent = "Engine: " + (p === "gemini" && cfg.key ? "Google Gemini" : p === "groq" && cfg.key ? "Groq" : p !== "offline" && sampleFn ? "Claude" : "offline knowledge base"); }
+if (window.claude && claude.use) claude.use("sample").then(s => { sampleFn = s; beLabel(); }).catch(() => {});
+beLabel();
+
+function context(){
+  const u = sel, p = u.preds.at(-1), r = smooth(u), [c,l] = status(u), last = u.hist.slice(-7);
+  const ex = GHC.explain(p.f, p.rul).slice(0,5);
+  const modes = topMode(u).slice(0,3).map(([k,v]) => `${MN[k]} ${Math.round(v*100)}%`).join(", ");
+  const sens = ex.map(e => { const a = nanMean(last.map(rw => rw[e.s])), x = nanMean(last.map(rw => GHC.expected(e.s, rw)));
+    return `${SN[e.s][0]}${SN[e.s][2] ? ` (SPN ${SN[e.s][2]})` : ""}: 7-day avg ${a.toFixed(1)} ${SN[e.s][1]} vs ${x.toFixed(1)} expected for this load/ambient; trend ${(e.slope*7).toFixed(2)} sd/week; costing ${Math.max(0,e.days).toFixed(0)} days of life`; });
+  const top = topMode(u).find(m => m[0] !== "healthy")[0];
+  const dq = GHC.dataQuality(u.hist).map(dqTxt), range = rangeTxt(r);
+  return { u, r, c, l, top, modes, sens, ex, dq, range, q: `${top.replace("_"," ")} ${ex.slice(0,3).map(e => e.s.replace("_"," ")).join(" ")}` };
+}
+function prompt(task, question, ctx, docs){
+  const asks = {
+    diagnose: "Write a diagnosis for a service engineer. Sections: ### Diagnosis (2 sentences), ### Evidence (bullets citing the numbers), ### Checks in order (numbered), ### Parts to stage (bullets), ### Urgency.",
+    ticket: "Draft a service ticket for the distributor. Sections: ### Ticket summary (one line), ### Priority and due date (use the predicted life), ### Work to perform (numbered), ### Parts to reserve (bullets), ### Notes for the technician.",
+    customer: "Write a short plain-English note to the site manager (no jargon, no SPN codes): what we found, what could happen if ignored, what we will do and when, and any downtime needed. Under 120 words, 2 short paragraphs.",
+    ask: `Answer this question from the user: "${question}". Be specific to this unit.`,
+  };
+  return `You are a service engineering assistant for diesel generator sets. Use ONLY the unit data and retrieved guides below; if something is uncertain, say so. Never invent part numbers or prices. Keep it under 230 words. Use markdown headings (###), bullets and **bold** sparingly.
+
+UNIT: ${ctx.u.id}, ${ctx.u.kva} kVA ${ctx.u.duty.toLowerCase()} genset at a ${ctx.u.type.toLowerCase()} in ${ctx.u.city}, India. Telemetry day ${day()}.
+MODEL OUTPUT: status ${ctx.l}; predicted remaining useful life ${Math.round(ctx.r)} days (model caps at 90; ${ctx.range}); failure-mode probabilities: ${ctx.modes}. AI alert raised on day ${ctx.u.alertDay !== null ? ctx.u.alertDay + 1 : "not yet"}; fixed-limit alarm ${ctx.u.thrDay !== null ? "tripped on day " + (ctx.u.thrDay + 1) : "not tripped"}.
+TOP SENSOR EVIDENCE (occlusion attribution):
+- ${ctx.sens.join("\n- ")}
+DATA QUALITY (last 14 days): ${ctx.dq.length ? ctx.dq.join("; ") + ". Mention any that affect confidence, and recommend checking a stuck or offline sensor." : "no issues"}
+
+RETRIEVED GUIDES:
+${docs.map(d => `[${d.id}] ${d.title}: ${d.text} Checks: ${d.checks.join("; ")}. Parts: ${d.parts.join(", ") || "none"}.`).join("\n")}
+
+TASK: ${asks[task]}${ctx.c === "ok" ? " Note: the unit is currently healthy; say so clearly and keep it brief." : ""}`;
+}
+function md(s){
+  const lines = esc(s).split("\n"); let h = "", list = null;
+  const close = () => { if (list) { h += `</${list}>`; list = null; } };
+  const inl = t => t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  for (const ln of lines) {
+    const t = ln.trim(); let m;
+    if (!t) { close(); continue; }
+    if ((m = t.match(/^#{1,4}\s+(.*)/))) { close(); h += `<h4>${inl(m[1])}</h4>`; }
+    else if ((m = t.match(/^[-*•]\s+(.*)/))) { if (list !== "ul") { close(); h += "<ul>"; list = "ul"; } h += `<li>${inl(m[1])}</li>`; }
+    else if ((m = t.match(/^\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); h += "<ol>"; list = "ol"; } h += `<li>${inl(m[1])}</li>`; }
+    else { close(); h += `<p>${inl(t)}</p>`; }
+  }
+  close(); return h;
+}
+function offline(task, ctx, docs){
+  const d = docs[0], ev = ctx.ex.filter(e => e.days > 1).slice(0,3).map(e => `- ${SN[e.s][0]} is drifting and costing about ${Math.round(e.days)} days of life`).join("\n");
+  if (ctx.c === "ok") return `### Diagnosis\n${ctx.u.id} looks healthy. Predicted life is ${rulTxt(ctx.r)} and every sensor sits within its normal range for the load and ambient temperature.\n### Recommendation\nKeep the routine exercise schedule and keep logging cranking data on every test start.`;
+  const due = Math.max(1, Math.round(ctx.r * 0.5));
+  if (task === "customer") return `We monitor your generator ${ctx.u.id} continuously. Its readings show early signs of a ${MN[ctx.top].toLowerCase()} problem. Nothing has failed yet, but if left alone it could stop the generator from working in about ${Math.round(ctx.r)} days.\n\nWe will send a technician within ${due} days to inspect and fix it. The visit needs about 2 to 4 hours with the generator offline, so we will agree a time with you in advance.`;
+  if (task === "ticket") return `### Ticket summary\n${ctx.u.id} (${ctx.u.kva} kVA, ${ctx.u.city}): predicted ${MN[ctx.top].toLowerCase()} failure, about ${Math.round(ctx.r)} days of life left.\n### Priority and due date\n${ctx.c === "bad" ? "High" : "Medium"}: attend within ${due} days.\n### Work to perform\n${d.checks.map((c,i) => `${i+1}. ${c}`).join("\n")}\n### Parts to reserve\n${d.parts.map(p => `- ${p}`).join("\n") || "- None expected"}\n### Notes for the technician\nRelated guide: ${docs[1].title}.`;
+  return `### Diagnosis\nMost likely ${MN[ctx.top].toLowerCase()} degradation (${ctx.modes}). Closest match in the guides: ${d.title}.\n### Evidence\n${ev}\n### Checks in order\n${d.checks.map((c,i) => `${i+1}. ${c}`).join("\n")}\n### Parts to stage\n${d.parts.map(p => `- ${p}`).join("\n") || "- None expected"}\n### Urgency\n${ctx.c === "bad" ? "Act now" : "Plan a visit"}: about ${Math.round(ctx.r)} days of predicted life left.`;
+}
+async function external(p){
+  const m = cfg.model || (cfg.provider === "gemini" ? "gemini-2.5-flash" : "llama-3.3-70b-versatile");
+  if (cfg.provider === "gemini") {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key}, body: JSON.stringify({contents:[{role:"user",parts:[{text:p}]}]})});
+    if (!r.ok) throw new Error(`Gemini returned ${r.status}`);
+    const j = await r.json(); return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || "").join("");
+  }
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {method:"POST", headers:{"Content-Type":"application/json","Authorization":`Bearer ${cfg.key}`}, body: JSON.stringify({model:m, messages:[{role:"user",content:p}], temperature:0.3})});
+  if (!r.ok) throw new Error(`Groq returned ${r.status}`);
+  const j = await r.json(); return j.choices?.[0]?.message?.content || "";
+}
+async function ask(task, question){
+  if (busy) return; busy = true;
+  const ctx = context(), hits = retrieve(`${ctx.q} ${question || ""}`), docs = hits.filter((x,i) => i < 2 || x.score > hits[0].score * 0.5).slice(0,3).map(x => x.d), out = $("out");
+  $("srcs").innerHTML = `<span class="small">Retrieved:</span>` + docs.map(d => `<span class="chip">${d.id} · ${esc(d.title)}</span>`).join("");
+  const p = prompt(task, question, ctx, docs), useExt = (cfg.provider === "gemini" || cfg.provider === "groq") && cfg.key;
+  out.innerHTML = `<p class="small">Thinking…</p>`;
+  try {
+    if (useExt) out.innerHTML = md(await external(p));
+    else if (sampleFn && cfg.provider !== "offline") { const res = await sampleFn(p, {cache:false, onText: ({text}) => { out.innerHTML = md(text); }}); out.innerHTML = md(res.text); }
+    else out.innerHTML = md(task === "ask" ? `Offline mode answers the standard tasks only. Showing the diagnosis.\n\n${offline("diagnose", ctx, docs)}` : offline(task, ctx, docs));
+  } catch (e) {
+    out.innerHTML = `<p class="small">The language model was unavailable (${esc(e.message || e.code || "error")}), so this answer comes from the offline knowledge base.</p>` + md(offline(task === "ask" ? "diagnose" : task, ctx, docs));
+  }
+  busy = false;
+}
+document.querySelectorAll("[data-task]").forEach(b => b.addEventListener("click", () => ask(b.dataset.task)));
+$("askForm").addEventListener("submit", e => { e.preventDefault(); const q = $("askIn").value.trim(); if (q) ask("ask", q); });
+$("beBtn").addEventListener("click", () => { $("prov").value = cfg.provider; $("key").value = cfg.key || ""; $("mdl").value = cfg.model || ""; $("dlg").showModal(); });
+$("dlgX").addEventListener("click", () => $("dlg").close());
+$("dlgOk").addEventListener("click", () => { cfg.provider = $("prov").value; cfg.key = $("key").value.trim(); cfg.model = $("mdl").value.trim(); try { localStorage.setItem("ghc_ai", JSON.stringify(cfg)); } catch {} beLabel(); $("dlg").close(); });
+
+// ---------- results ----------
+{
+  const m = M.metrics;
+  $("resTitle").textContent = `With 14+ days' notice, the model flags ${Math.round(m.warned_14d_pct_model)}% of failures. Fixed alarm limits: ${Math.round(m.warned_14d_pct_threshold)}%.`;
+  $("resLede").textContent = `Trained on ${m.train_units} simulated gensets (${m.train_rows.toLocaleString("en-IN")} daily records), calibrated on ${m.cal_units} more and tested on ${m.test_units} gensets it never saw, each run until it failed. The data is deliberately messy: ${m.missing_readings_pct.toFixed(0)}% missing readings, sensor spikes and stuck sensors, faint faults, ${Math.round(m.second_fault_units_pct)}% of units with two faults at once, and 10% sudden failures with almost no warning. False alarms were checked on ${m.healthy_units_checked} healthy gensets over a full year.`;
+  $("leadM").textContent = `${Math.round(m.warned_14d_pct_model)}%`; $("leadT").textContent = `${Math.round(m.warned_14d_pct_threshold)}%`;
+  const F = [[`${Math.round(m.warned_14d_pct_model)}%`, `of failures flagged at least 14 days ahead, vs ${Math.round(m.warned_14d_pct_threshold)}% for fixed limits (median warning ${Math.round(m.lead_days_model_median)} days)`],
+    [`${m.failures_missed_model}/${m.test_failures}`, `failures with no warning at all (mostly the sudden ones), vs ${m.failures_missed_threshold} for fixed limits`],
+    [`${m.false_alarm_pct_model.toFixed(0)}%`, `of healthy gensets falsely flagged in a year, vs ${m.false_alarm_pct_threshold.toFixed(0)}% for fixed limits (tripped by sensor spikes)`],
+    [`${Math.round(m.mode_accuracy*100)}%`, `failure-mode accuracy (${Math.round(m.mode_accuracy_developed*100)}% once a fault is developed); life error ${m.rul_mae_last90.toFixed(0)} days MAE in the final 90 days`]];
+  $("figs").innerHTML = F.map(([n,t]) => `<div class="fig"><div class="n">${n}</div><p>${t}</p></div>`).join("");
+  const pm = m.per_mode_median_lead, mx = Math.max(...Object.values(pm).map(v => v.model));
+  $("perMode").innerHTML = Object.entries(pm).map(([k,v]) => `<div class="grp"><div class="bar"><span>${MN[k]}</span><span class="t"><span class="mdl" style="width:${v.model/mx*100}%"></span></span><b>${v.model}</b></div><div class="bar"><span></span><span class="t"><span class="thr" style="width:${v.threshold/mx*100}%"></span></span><b>${v.threshold}</b></div></div>`).join("");
+  const L = m.confusion_labels, ord = ["healthy","cooling","lubrication","fuel_injection","starting_system","bearing_wear"].filter(k => L.includes(k)), ix = k => L.indexOf(k);
+  const ab = {healthy:"Healthy",cooling:"Cool",lubrication:"Lube",fuel_injection:"Fuel",starting_system:"Start",bearing_wear:"Bearing"};
+  $("cm").innerHTML = `<thead><tr><th>True \\ Pred</th>${ord.map(k => `<th>${ab[k]}</th>`).join("")}</tr></thead><tbody>` + ord.map(r => { const row = m.confusion[ix(r)], tot = row.reduce((a,b) => a+b, 0);
+    return `<tr><td>${MN[r]}</td>${ord.map(c => `<td class="${r === c ? "dg" : ""}">${Math.round(row[ix(c)]/tot*100)}%</td>`).join("")}</tr>`; }).join("") + `</tbody>`;
+  // threshold sweep
+  $("sweep").innerHTML = M.sweep.filter(x => x.alert_rul >= 20).map(x => `<div class="grp"${x.alert_rul === M.alert.rul ? ' style="outline:2px solid var(--ink);outline-offset:4px;border-radius:6px"' : ""}><div class="bar"><span>${x.alert_rul} days${x.alert_rul === M.alert.rul ? " (used)" : ""}</span><span class="t"><span class="mdl" style="width:${x.warned_14d_pct}%"></span></span><b>${Math.round(x.warned_14d_pct)}%</b></div><div class="bar"><span></span><span class="t"><span class="thr" style="width:${x.false_alarm_pct}%"></span></span><b>${x.false_alarm_pct.toFixed(1)}%</b></div></div>`).join("");
+  // intervals
+  $("ivFigs").innerHTML = [[`${Math.round(m.interval_coverage*100)}%`, "of true values fall inside the 80% range (target 80%)"], [`±${Math.round(m.interval_width_median_last90/2)} d`, "typical half-width when failure is within 90 days"]].map(([n,t]) => `<div class="fig"><div class="n">${n}</div><p>${t}</p></div>`).join("");
+  $("ivNote").textContent = `Honest caveat: in the final 90 days before failure the range covers ${Math.round(m.interval_coverage_last90*100)}%, below target. Faint early faults still look healthy, so the model is over-confident there. Production fix: recalibrate per failure mode on real data.`;
+  $("simNote").textContent = "These numbers come from simulated data. The method is real; the exact figures would be set by a pilot on field telemetry. The NASA check below is on real engine data.";
+  // NASA C-MAPSS
+  const C = M.cmapss || [], base = {FD001:[16.1,12.6],FD002:[24.5,22.4],FD003:[16.2,12.6],FD004:[28.2,23.3]};
+  if (C.length) {
+    $("cmpT").innerHTML = `<thead><tr><th>Subset</th><th>Regimes</th><th>LSTM 2017</th><th>CNN 2018</th><th>This model</th><th>80% range hit</th></tr></thead><tbody>` +
+      C.map(r => `<tr><td>${r.subset}</td><td>${r.regimes}</td><td>${base[r.subset][0]}</td><td>${base[r.subset][1]}</td><td class="us">${r.rmse.toFixed(1)}</td><td>${Math.round(r.interval_coverage*100)}%</td></tr>`).join("") + `</tbody>`;
+    const avg = C.reduce((a,r) => a + r.rmse, 0)/C.length;
+    $("nasaTitle").textContent = `Checked on real engine data: about ${Math.round(avg)} cycles error on NASA C\u2011MAPSS`;
+    const drawEng = () => { const svg = $("engChart"), w = svg.clientWidth || 500, h = 220, smp = C[0].sample.slice().sort((a,b) => a.true - b.true);
+      const L = 30, x = i => L + (w - L - 8) * (i + 0.5) / smp.length, y = v => 8 + (h - 30) * (1 - v / 130);
+      let g = [0,50,100].map(v => `<line class="gridl" x1="${L}" x2="${w-8}" y1="${y(v)}" y2="${y(v)}"/><text x="0" y="${y(v)+4}">${v}</text>`).join("");
+      g += smp.map((e,i) => `<line class="iv" x1="${x(i)}" x2="${x(i)}" y1="${y(e.hi)}" y2="${y(e.lo)}"/><circle class="prd" cx="${x(i)}" cy="${y(e.pred)}" r="2.6"/><circle class="tru" cx="${x(i)}" cy="${y(e.true)}" r="2.6"/>`).join("");
+      g += `<text x="${L}" y="${h-4}">Test engines, sorted by true remaining life (cycles)</text>`;
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.innerHTML = g; };
+    const ro2 = new ResizeObserver(drawEng); ro2.observe($("engChart"));
+    $("engNote").textContent = `First ${C[0].sample.length} of ${C[0].engines_test} FD001 test engines. Red dots inside the grey range are hits.`;
+  }
+}
+
+// ---------- business case ----------
+const inr = v => v >= 1e7 ? `₹${(v/1e7).toFixed(1)} cr` : v >= 1e5 ? `₹${(v/1e5).toFixed(1)} lakh` : `₹${Math.round(v).toLocaleString("en-IN")}`;
+function calc(){
+  const g = id => Math.max(0, +$(id).value || 0), caught = g("cFleet") * g("cRate")/100 * g("cCatch")/100;
+  $("rSave").textContent = inr(caught * Math.max(0, g("cUnpl") - g("cPlan")));
+  $("rDown").textContent = Math.round(caught * Math.max(0, g("cDtU") - g("cDtP"))).toLocaleString("en-IN");
+  $("rFail").textContent = Math.round(caught).toLocaleString("en-IN");
+}
+$("calcIn").addEventListener("input", calc); calc();
+
+function renderAll(){ renderFleet(); renderUnit(); }
+renderAll();
+}
+</script>
+</body>
+</html>
